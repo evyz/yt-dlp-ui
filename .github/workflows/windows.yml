@@ -1,0 +1,62 @@
+name: Windows x64
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
+          rustup default stable-x86_64-pc-windows-msvc
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Package and verify tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/package.ps1
+      - name: Test media processing
+        run: cargo test --locked portable_media -- --ignored
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaDownloader-Windows-x64
+          path: dist/MediaDownloader/
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaDownloader-EXE
+          path: dist/MediaDownloader.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-files
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/SHA256SUMS.txt
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*.zip ./*.exe SHA256SUMS.txt
