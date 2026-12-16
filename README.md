@@ -1,45 +1,148 @@
-# Media Downloader · Windows x64
+# Media Downloader for Windows x64
 
-Нативное приложение на Rust и egui для видео и аудио YouTube. Используйте только материалы, которые вы вправе скачивать.
+Download YouTube videos, audio tracks, or selected clips using a native Rust desktop app. Only download content you own or have permission to download.
 
-## Запуск
+**For a first install, choose `MediaDownloader-Windows-x64.zip`.** It includes the app and all four tools. You do not need administrator rights, Python, Node.js, Rust, or a separate FFmpeg installation. The Windows build is unsigned. The interface is in Russian, so this guide includes the button names you will see.
 
-Скачайте **MediaDownloader-Windows-x64.zip** из Releases, полностью распакуйте в доступную для записи папку и запустите **MediaDownloader.exe**. Оставьте рядом yt-dlp, ffmpeg, ffprobe и deno. Устанавливать Python или Node.js не требуется. Сборка без цифровой подписи.
+## Option 1 — Run the portable ZIP
 
-Отдельный EXE предназначен для тех, у кого уже есть инструменты. Программа ищет их рядом с собой, в PATH, затем в %LOCALAPPDATA%\MediaTools и по путям из настроек. При необходимости укажите EXE вручную. Для YouTube рекомендуется Deno рядом с приложением или в PATH. Кнопка обновления вызывает yt-dlp -U.
+1. Download **MediaDownloader-Windows-x64.zip** from the project's release assets, or use the ZIP supplied with your build. The **Source code** ZIP contains the project files only.
+2. Right-click the ZIP in File Explorer and select **Extract All**. Choose a folder you can write to.
+3. Open the extracted folder and double-click **MediaDownloader.exe**. Keep the other EXE files beside it. To create a desktop shortcut, right-click the app and select **Send to → Desktop (create shortcut)**.
 
-1. Вставьте ссылку на один ролик. Нажмите «Сведения» для просмотра обложки, автора, длительности, форматов и оценки размера исходника, если она доступна.
-2. По умолчанию выбран Premiere Pro. Программа ищет MP4 с H.264 и AAC до 1080p и проверяет потоки через FFprobe. Если совместимого варианта нет, можно разрешить конвертацию или перейти к выбору 720p в режиме видео. В ручном режиме выбор кодека разрешает перекодирование. Для H.264 доступны NVENC, Quick Sync и AMF с резервным libx264.
-3. В режиме «Видео» доступны MP4, MKV и WebM. В режиме «Аудио» доступны MP3, M4A и WAV. Для WAV используется PCM.
-4. Для фрагмента задайте начало и конец в HH:MM:SS. Быстрая нарезка зависит от ключевых кадров. Точная нарезка требует перекодирования. Если источник явно отклоняет частичную загрузку, приложение скачает ролик целиком во временную папку и вырежет фрагмент локально.
-5. Выберите папку и нажмите «Скачать». Каждое нажатие запускает отдельную задачу. Прогресс отдельных потоков может начинаться заново. Программа хранит настройки и до 100 завершённых задач в %LOCALAPPDATA%\MediaDownloader\settings.json. При выходе активные задачи отменяются.
-
-Для доступа к YouTube нужна сеть. Некоторые видео требуют авторизации или недоступны в регионе. Встроенного входа в аккаунт нет.
-
-## GitHub Actions
-
-Загрузите содержимое проекта в корень репозитория вместе с .github/workflows/windows.yml и Cargo.lock. Не добавляйте target, .tools и dist. После push откройте **Actions → Windows x64 → нужный запуск → Artifacts**. Артефакт **MediaDownloader-Windows-x64** содержит весь комплект. **MediaDownloader-EXE** содержит только программу. Ручной запуск доступен через Run workflow.
-
-Для публикации в Releases отправьте тег из локального клона после push основной ветки.
+You can also use PowerShell. Open the folder containing the downloaded ZIP in File Explorer, type `powershell` in the address bar, and press Enter. Run these commands for a fresh installation.
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+$zip = '.\MediaDownloader-Windows-x64.zip'
+Get-FileHash -LiteralPath $zip -Algorithm SHA256
 ```
 
-Тег v* запускает сборку и отдельное задание публикации ZIP, EXE и SHA256SUMS.txt. Требуется разрешение GitHub Actions на запись contents для задания release. Перед распространением ознакомьтесь с THIRD-PARTY.md.
-
-## Локальная сборка
-
-Нужны Rust stable, Visual Studio Build Tools с C++ и Windows SDK либо Rust GNU с MinGW-w64 в PATH. Для упаковки используйте PowerShell 7 и curl.exe.
+If the release includes `SHA256SUMS.txt`, compare the printed hash with the ZIP entry. Stop if they differ. The following commands extract the archive under your Windows user profile and start the app.
 
 ```powershell
+$install = Join-Path $env:LOCALAPPDATA 'MediaDownloaderPortable'
+Expand-Archive -LiteralPath $zip -DestinationPath $install
+$app = Get-ChildItem -LiteralPath $install -Recurse -Filter MediaDownloader.exe -File | Select-Object -First 1
+if (!$app) { throw 'MediaDownloader.exe was not found. Check the ZIP you downloaded.' }
+Start-Process -FilePath $app.FullName
+```
+
+If the app opens without missing-tool warnings, skip to [Download your first video](#download-your-first-video).
+
+## Option 2 — Set up the standalone EXE
+
+Create a folder such as `%LOCALAPPDATA%\MediaDownloaderPortable` and place **MediaDownloader.exe** there. If you already have the tools, check their locations in [Verify your setup](#verify-your-setup).
+
+### Download the tools manually
+
+Open each release page below and choose the Windows x64 asset under **Assets**. Extract both ZIP files before copying the executables.
+
+| Tool | Download | File to place next to MediaDownloader.exe | Purpose |
+| --- | --- | --- | --- |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest) | `yt-dlp.exe` | `yt-dlp.exe` | Reads metadata and downloads media |
+| [FFmpeg and FFprobe](https://github.com/BtbN/FFmpeg-Builds/releases/latest) | `ffmpeg-master-latest-win64-gpl.zip` | Both `ffmpeg.exe` and `ffprobe.exe` from the extracted `bin` folder | Merges streams, cuts clips, converts files, and checks codecs |
+| [Deno](https://github.com/denoland/deno/releases/latest) | `deno-x86_64-pc-windows-msvc.zip` | `deno.exe` | Helps yt-dlp handle YouTube JavaScript challenges |
+
+Deno is recommended for YouTube. The app checks for the other three tools at startup. Keep FFmpeg and FFprobe from the same build together.
+
+```text
+MediaDownloaderPortable\
+    MediaDownloader.exe
+    yt-dlp.exe
+    ffmpeg.exe
+    ffprobe.exe
+    deno.exe
+```
+
+### Download the tools with PowerShell instead
+
+If you have the project source and a prebuilt EXE, the included script downloads all four tools and checks their SHA-256 hashes against GitHub release metadata. This method requires PowerShell 7 (`pwsh`), `curl.exe`, and internet access. It does not compile the app.
+
+Open PowerShell in the project root, where `Cargo.toml` is located. Adjust the first line if your EXE is elsewhere. Close the app before replacing files.
+
+```powershell
+$exe = Join-Path $HOME 'Downloads\MediaDownloader.exe'
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Set $exe to the downloaded EXE path.' }
+Get-Command pwsh, curl.exe -ErrorAction Stop
+pwsh -NoProfile -File .\scripts\package.ps1 -ToolsOnly
+if ($LASTEXITCODE -ne 0) { throw 'Tool setup failed. Check the script output.' }
+Copy-Item -LiteralPath $exe -Destination .\dist\MediaDownloader\MediaDownloader.exe
+Start-Process -FilePath .\dist\MediaDownloader\MediaDownloader.exe
+```
+
+The complete app folder is now `dist\MediaDownloader`. You can move that folder as a unit.
+
+## Verify your setup
+
+Open PowerShell **in the folder containing MediaDownloader.exe**. Run the following commands to check the bundled tools.
+
+```powershell
+.\yt-dlp.exe --version
+.\ffmpeg.exe -version | Select-Object -First 1
+.\ffprobe.exe -version | Select-Object -First 1
+.\deno.exe --version
+```
+
+Each command should print version information. If you installed the tools elsewhere, check which executables Windows can find on `PATH`.
+
+```powershell
+Get-Command yt-dlp.exe, ffmpeg.exe, ffprobe.exe, deno.exe -All | Select-Object Name, Source
+```
+
+The app searches for each executable in this order.
+
+1. The directory containing MediaDownloader.exe.
+2. Directories on `PATH`.
+3. `%LOCALAPPDATA%\MediaTools`.
+4. The individual file path saved in **Настройки** (Settings) for yt-dlp, FFmpeg, or FFprobe.
+
+An earlier match takes priority. For a missing tool, click its name in **Настройки**, select the actual EXE, and click **Сохранить** (Save). Deno has no file picker. Put it beside the app or in another automatically searched location. Restart the app after changing `PATH` or copying files.
+
+## Download your first video
+
+1. Copy a YouTube video URL and click **Вставить** (Paste). Click **Сведения** (Details) to check the title, thumbnail, duration, available resolutions, codecs, and estimated source size when available.
+2. Leave **Premiere Pro** selected for MP4 with H.264 video and AAC audio up to 1080p. Compatible streams are copied without re-encoding. If none are available, choose **Разрешить FFmpeg** (Allow conversion) or **Выбрать 720p** (Switch to 720p) and start the download again if needed.
+3. To choose a different format, select **Видео** (Video) for MP4, MKV, or WebM, or **Аудио** (Audio) for MP3, M4A, or WAV. WAV uses PCM. Manual codec selection may trigger conversion. H.264 encoding supports NVIDIA NVENC, Intel Quick Sync, and AMD AMF with a software fallback.
+4. For a clip, enable **Скачать фрагмент** (Download fragment). Enter a start and end in `HH:MM:SS`. For example, `00:05:20` to `00:06:45` produces a 1 minute 25 second selection. **Быстро** (Fast) may shift the cut to a keyframe. **Точно** (Accurate) takes longer and re-encodes. If the source explicitly rejects partial downloads, the app may download the full video temporarily and cut it locally.
+5. Click **Папка…** (Folder) to choose the destination. The default is your Windows Downloads folder. Click **Скачать** (Download). Each click starts a separate job. Progress can restart when the next stream begins.
+
+Closing the app cancels active jobs. Settings and the last 100 completed jobs are stored in `%LOCALAPPDATA%\MediaDownloader\settings.json`.
+
+## Troubleshooting and updates
+
+| Symptom | What to check |
+| --- | --- |
+| Settings opens with **Не найдено** (Not found) | Extract the entire ZIP. Check that the EXEs are beside the app, including FFprobe. |
+| YouTube extraction fails | Verify Deno, then update yt-dlp. Some videos require sign-in or are region-restricted. The app has no built-in sign-in. |
+| A tool update fails | Close active jobs and check that you can write to the tool's folder. A bundled copy takes priority over a system installation. |
+| Conversion fails or stops | Check free space on the destination drive. Try **CPU** under **Настройки → H.264** if hardware encoding fails. |
+
+To update the bundled yt-dlp, use **Настройки → Обновить yt-dlp** or run this command from the app folder while the app is closed.
+
+```powershell
+.\yt-dlp.exe -U
+```
+
+To refresh all tools, extract a new portable package into a fresh folder or repeat the manual setup.
+
+## Build from source
+
+Only developers need this section. Install stable Rust with the MSVC toolchain, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, or use Rust GNU with MinGW-w64 on `PATH`. Packaging requires PowerShell 7 and `curl.exe`. Run from the project root.
+
+```powershell
+rustup component add rustfmt clippy
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --release --locked
-./scripts/package.ps1
+pwsh -NoProfile -File .\scripts\package.ps1
 cargo test --locked portable_media -- --ignored
 ```
 
-Скрипт загружает сборки yt-dlp, Deno и BtbN FFmpeg из GitHub Releases, сверяет SHA-256 с GitHub API и записывает версии в SOURCES.txt. Результат находится в dist. Интеграционный тест создаёт локальный ролик, проверяет обработку событий yt-dlp и кодеки всех шести выходных форматов. Доступ к YouTube для теста не требуется.
+The packaging script writes the standalone EXE, portable ZIP, and `SHA256SUMS.txt` to `dist`. The portable folder includes `SOURCES.txt` with tool versions and hashes. The integration test generates a local clip and checks download events, output codecs for all six formats, and local trimming without contacting YouTube.
+
+## GitHub Actions
+
+The [Windows workflow](.github/workflows/windows.yml) runs on pushes, pull requests, and manual dispatch. Open **Actions → Windows x64 → a completed run → Artifacts**. Choose **MediaDownloader-Windows-x64** for the portable package or **MediaDownloader-EXE** for the app alone.
+
+Pushing a version tag such as `v0.1.0` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.
