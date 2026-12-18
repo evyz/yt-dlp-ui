@@ -48,8 +48,8 @@ impl Language {
             ("кбит/с", "kbps"),
             ("Макс.", "Best"),
             (
-                "Вставьте ссылку на YouTube или Instagram Reels, /p/ или /tv/",
-                "Paste a YouTube URL or an Instagram reel, /p/ or /tv/ link",
+                "Вставьте ссылку на видео YouTube, Instagram (Reels, /p/, /tv/) или TikTok",
+                "Paste a YouTube, Instagram (reel, /p/, /tv/) or TikTok video link",
             ),
             (
                 "Для WebM выберите VP9, AV1 или Авто",

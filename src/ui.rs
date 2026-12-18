@@ -310,8 +310,8 @@ impl eframe::App for App {
                                 ui.add(
                                     TextEdit::singleline(&mut self.cfg.options.url)
                                         .hint_text(lang.pick(
-                                            "Ссылка на YouTube или Instagram",
-                                            "YouTube or Instagram URL",
+                                            "Ссылка на YouTube, Instagram или TikTok",
+                                            "YouTube, Instagram or TikTok URL",
                                         ))
                                         .desired_width((ui.available_width() - 220.).max(150.)),
                                 );

@@ -1,28 +1,44 @@
 use crate::{ffmpeg, metadata, models::*, process::*};
 use std::{path::PathBuf, sync::mpsc::Sender};
-const PREMIERE: &str =
-    "bv[vcodec^=avc1][height<=1080]+ba[acodec^=mp4a]/b[vcodec^=avc1][acodec^=mp4a][height<=1080]";
-fn args(o: &Options) -> Vec<String> {
+// Codec names differ by site: YouTube reports avc1/mp4a, TikTok reports h264/aac.
+const PREMIERE: &str = "bv[vcodec~='^(avc|h264)']+ba[acodec~='^(mp4a|aac)']/b[vcodec~='^(avc|h264)'][acodec~='^(mp4a|aac)'][format_id!^=download]";
+// Rank formats instead of filtering them. In yt-dlp "res" is the short edge, so 1080 also
+// covers 1080x1920, and a native stream in the requested codec wins at equal resolution.
+// "lang" stays first to keep the original audio track on dubbed videos.
+fn sorting(o: &Options) -> String {
     let h = if o.preset() { 1080 } else { o.height };
-    let filter = if h == 0 {
-        String::new()
-    } else {
-        format!("[height<={h}]")
+    let mut s = String::from("lang,res");
+    if h > 0 {
+        s += &format!(":{h}");
+    }
+    let codec = if o.preset() { "H.264" } else { &o.codec };
+    s += match codec {
+        "H.264" => ",vcodec:h264",
+        "H.265" => ",vcodec:h265",
+        "VP9" => ",vcodec:vp9",
+        "AV1" => ",vcodec:av01",
+        _ => "",
     };
+    s += match o.format() {
+        "MP4" => ",acodec:aac",
+        "WebM" => ",acodec:opus",
+        _ => "",
+    };
+    s
+}
+fn args(o: &Options) -> Vec<String> {
     let selector = if o.audio {
         "ba/b".into()
-    } else if matches!(Source::parse(&o.url), Ok(Source::Instagram(_))) {
-        // Instagram can return a single MP4 without codec or dimension hints.
-        // Prefer the requested short edge, then verify the actual streams with FFprobe.
-        if o.preset() && !o.convert {
-            "bv[vcodec^=avc1]+ba[acodec^=mp4a]/b/bv+ba/bv".into()
-        } else {
-            "bv+ba/b/bv".into()
-        }
     } else if o.preset() && !o.convert {
-        PREMIERE.into()
+        if matches!(Source::parse(&o.url), Ok(Source::Youtube)) {
+            PREMIERE.into()
+        } else {
+            // Instagram and TikTok can return a single MP4 without codec hints.
+            // Take it anyway, then verify the actual streams with FFprobe.
+            format!("{PREMIERE}/b/bv+ba/bv")
+        }
     } else {
-        format!("bv{filter}+ba/b{filter}")
+        "bv+ba/b/bv".into()
     };
     let mut a = vec![
         "-f".into(),
@@ -36,8 +52,8 @@ fn args(o: &Options) -> Vec<String> {
             "mkv".into()
         },
     ];
-    if h > 0 && !o.audio && matches!(Source::parse(&o.url), Ok(Source::Instagram(_))) {
-        a.extend(["-S".into(), format!("res:{h},vcodec:h264,acodec:aac")]);
+    if !o.audio {
+        a.extend(["-S".into(), sorting(o)]);
     }
     let suffix = if o.clip {
         a.extend([
@@ -109,7 +125,9 @@ fn local_clip(
         if o.audio {
             c.args(["-vn", "-c:a", "flac"]);
         } else {
-            c.args(["-c:v", "libx264", "-c:a", "aac"]);
+            c.args(["-c:v", "libx264"])
+                .args(ffmpeg::quality("libx264"))
+                .args(["-c:a", "aac", "-b:a", "192k"]);
         }
     } else {
         c.args(["-c", "copy"]);
@@ -202,14 +220,39 @@ pub fn download(
 }
 #[test]
 fn selection() {
-    let mut o = Options::default();
+    let mut o = Options {
+        url: "https://www.youtube.com/shorts/abc".into(),
+        ..Default::default()
+    };
     assert_eq!(args(&o)[1], PREMIERE);
+    assert_eq!(sorting(&o), "lang,res:1080,vcodec:h264,acodec:aac");
     o.clip = true;
     let a = args(&o);
     assert!(a.contains(&"*00:00:00-00:01:00".into()));
     assert!(!a.contains(&"--force-keyframes-at-cuts".into()));
     o.accurate = true;
     assert!(args(&o).contains(&"--force-keyframes-at-cuts".into()));
+}
+#[test]
+fn prefers_native_codec() {
+    let mut o = Options {
+        url: "https://youtu.be/abc".into(),
+        premiere: false,
+        height: 720,
+        codec: "H.264".into(),
+        ..Default::default()
+    };
+    assert_eq!(args(&o)[1], "bv+ba/b/bv");
+    assert_eq!(sorting(&o), "lang,res:720,vcodec:h264,acodec:aac");
+    o.height = 0;
+    o.video = "WebM".into();
+    o.codec = "VP9".into();
+    assert_eq!(sorting(&o), "lang,res,vcodec:vp9,acodec:opus");
+    o.video = "MKV".into();
+    o.codec = "Авто".into();
+    assert_eq!(sorting(&o), "lang,res");
+    o.audio = true;
+    assert!(!args(&o).contains(&"-S".into()));
 }
 #[test]
 fn events() {
@@ -354,8 +397,8 @@ fn instagram_formats() {
         url: "https://www.instagram.com/reel/Abc/".into(),
         ..Default::default()
     };
-    assert_eq!(args(&o)[1], "bv[vcodec^=avc1]+ba[acodec^=mp4a]/b/bv+ba/bv");
-    assert!(args(&o).iter().any(|v| v.starts_with("res:1080,")));
+    assert_eq!(args(&o)[1], format!("{PREMIERE}/b/bv+ba/bv"));
+    assert!(args(&o).iter().any(|v| v.starts_with("lang,res:1080,")));
     o.audio = true;
     assert_eq!(args(&o)[1], "ba/b");
 }

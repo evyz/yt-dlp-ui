@@ -18,6 +18,20 @@ fn encoders(hw: &str) -> Vec<&'static str> {
     list.push("libx264");
     list
 }
+// Hardware encoders default to a low fixed bitrate (2 Mbps for NVENC), so always ask for
+// constant quality. The values aim at visually close copies for further editing.
+pub fn quality(encoder: &str) -> &'static [&'static str] {
+    match encoder {
+        "h264_nvenc" => &["-rc", "vbr", "-cq", "19", "-b:v", "0"],
+        "h264_qsv" => &["-global_quality", "19"],
+        "h264_amf" => &["-rc", "cqp", "-qp_i", "19", "-qp_p", "21"],
+        "libx264" => &["-crf", "18"],
+        "libx265" => &["-crf", "20"],
+        "libvpx-vp9" => &["-crf", "24", "-b:v", "0"],
+        "libsvtav1" => &["-crf", "24"],
+        _ => &[],
+    }
+}
 pub fn finish(
     o: &Options,
     tools: &[PathBuf; 3],
@@ -78,7 +92,6 @@ pub fn finish(
         };
         let cap = if o.preset() { 1080 } else { o.height as u64 };
         if cap > 0
-            && matches!(Source::parse(&o.url), Ok(Source::Instagram(_)))
             && let (Some(w), Some(h)) = (video["width"].as_u64(), video["height"].as_u64())
             && w.min(h) > cap
         {
@@ -118,21 +131,21 @@ pub fn finish(
     } {
         if encoder.starts_with("h264_")
             && run(
-                command(&tools[1]).args([
-                    "-v",
-                    "error",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "color=size=320x240",
-                    "-frames:v",
-                    "1",
-                    "-c:v",
-                    encoder,
-                    "-f",
-                    "null",
-                    "-",
-                ]),
+                command(&tools[1])
+                    .args([
+                        "-v",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=size=320x240",
+                        "-frames:v",
+                        "1",
+                        "-c:v",
+                        encoder,
+                    ])
+                    .args(quality(encoder))
+                    .args(["-f", "null", "-"]),
                 stop,
                 |_| {},
             )
@@ -152,7 +165,8 @@ pub fn finish(
         if o.audio {
             c.arg("-vn");
         } else {
-            c.args(["-map", "0:v:0", "-c:v", encoder]);
+            c.args(["-map", "0:v:0", "-c:v", encoder])
+                .args(quality(encoder));
             if encoder != "copy" {
                 c.args(["-pix_fmt", "yuv420p"]);
             }

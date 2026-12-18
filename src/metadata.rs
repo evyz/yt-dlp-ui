@@ -67,7 +67,12 @@ pub fn get(path: &Path, url: &str, stop: &Stop, preview: bool) -> Result<Meta, S
     );
     let image = std::fs::read_dir(tmp.path()).ok().and_then(|mut files| {
         files.find_map(|f| {
-            let i = image::open(f.ok()?.path())
+            // TikTok covers do not always match their file extension.
+            let i = image::ImageReader::open(f.ok()?.path())
+                .ok()?
+                .with_guessed_format()
+                .ok()?
+                .decode()
                 .ok()?
                 .thumbnail(360, 202)
                 .to_rgba8();
