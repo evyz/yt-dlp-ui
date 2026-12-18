@@ -1,3 +1,4 @@
+use grab_engine::{Clip, Codec, Encoder, Format};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
@@ -96,15 +97,44 @@ impl Options {
             }
         )
     }
-    pub fn validate(&self, d: Option<f64>) -> Result<(), String> {
-        Source::parse(&self.url)?;
-        if self.clip {
-            crate::timecode::range(&self.start, &self.end, d)?;
+    /// The same settings in the form the engine understands.
+    pub fn request(&self) -> grab_engine::Options {
+        grab_engine::Options {
+            url: self.url.clone(),
+            folder: std::path::absolute(&self.folder).unwrap_or_else(|_| self.folder.clone()),
+            format: match self.format() {
+                _ if self.preset() => Format::Premiere,
+                "MKV" => Format::Mkv,
+                "WebM" => Format::Webm,
+                "MP3" => Format::Mp3,
+                "M4A" => Format::M4a,
+                "WAV" => Format::Wav,
+                _ => Format::Mp4,
+            },
+            height: self.height,
+            codec: match self.codec.as_str() {
+                "H.264" => Codec::H264,
+                "H.265" => Codec::H265,
+                "VP9" => Codec::Vp9,
+                "AV1" => Codec::Av1,
+                _ => Codec::Auto,
+            },
+            bitrate: self.rate,
+            encoder: match self.hw.as_str() {
+                "Авто" => Encoder::Auto,
+                "NVIDIA" => Encoder::Nvidia,
+                "Intel" => Encoder::Intel,
+                "AMD" => Encoder::Amd,
+                _ => Encoder::Cpu,
+            },
+            segments: self.segments,
+            clip: self.clip.then(|| Clip {
+                start: self.start.clone(),
+                end: self.end.clone(),
+                accurate: self.accurate,
+            }),
+            allow_convert: self.convert,
         }
-        if self.format() == "WebM" && matches!(self.codec.as_str(), "H.264" | "H.265") {
-            return Err("Для WebM выберите VP9, AV1 или Авто".into());
-        }
-        Ok(())
     }
 }
 #[derive(Serialize, Deserialize)]
@@ -113,166 +143,59 @@ pub struct Record {
     pub info: String,
     pub path: PathBuf,
 }
-pub enum Event {
-    Title(String),
-    Stage(String, Option<f32>),
-    Done(PathBuf),
-    Error(String),
-    Unavailable,
-    Cancelled,
-}
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Source {
-    Youtube,
-    Instagram(String),
-    Tiktok(String),
-}
-impl Source {
-    pub fn parse(link: &str) -> Result<Self, String> {
-        let bad = "Вставьте ссылку на видео YouTube, Instagram (Reels, /p/, /tv/) или TikTok";
-        let u = url::Url::parse(link.trim()).map_err(|_| bad)?;
-        if !matches!(u.scheme(), "http" | "https")
-            || !u.username().is_empty()
-            || u.password().is_some()
-            || u.port().is_some()
-        {
-            return Err(bad.into());
-        }
-        let host = u.host_str().ok_or(bad)?;
-        if matches!(
-            host,
-            "youtu.be" | "youtube.com" | "www.youtube-nocookie.com"
-        ) || host.ends_with(".youtube.com")
-        {
-            return Ok(Self::Youtube);
-        }
-        if host == "tiktok.com" || host.ends_with(".tiktok.com") {
-            return Self::tiktok(host, u.path()).ok_or_else(|| bad.into());
-        }
-        if !matches!(
-            host,
-            "instagram.com"
-                | "www.instagram.com"
-                | "m.instagram.com"
-                | "instagr.am"
-                | "www.instagr.am"
-        ) {
-            return Err(bad.into());
-        }
-        let parts = u.path().trim_matches('/').split('/').collect::<Vec<_>>();
-        let (kind, id) = match parts.as_slice() {
-            [k, id] | [_, k, id] => (*k, *id),
-            _ => return Err(bad.into()),
-        };
-        let kind = match kind {
-            "reels" | "reel" => "reel",
-            "p" | "tv" => kind,
-            _ => return Err(bad.into()),
-        };
-        if id.is_empty()
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-        {
-            return Err(bad.into());
-        }
-        Ok(Self::Instagram(format!(
-            "https://www.instagram.com/{kind}/{id}/"
-        )))
-    }
-    // Direct video links and the short links created by the Share button.
-    fn tiktok(host: &str, path: &str) -> Option<Self> {
-        let word =
-            |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
-        let parts = path.trim_matches('/').split('/').collect::<Vec<_>>();
-        let url = match (host, parts.as_slice()) {
-            ("vm.tiktok.com" | "vt.tiktok.com", [code]) if word(code) => {
-                format!("https://{host}/{code}/")
-            }
-            ("tiktok.com" | "www.tiktok.com", ["t", code]) if word(code) => {
-                format!("https://www.tiktok.com/t/{code}/")
-            }
-            ("tiktok.com" | "www.tiktok.com" | "m.tiktok.com", [user, "video", id])
-                if user.strip_prefix('@').is_some_and(|u| {
-                    u.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
-                }) && !id.is_empty()
-                    && id.bytes().all(|c| c.is_ascii_digit()) =>
-            {
-                format!("https://www.tiktok.com/{user}/video/{id}")
-            }
-            _ => return None,
-        };
-        Some(Self::Tiktok(url))
-    }
-    pub fn normalized(link: &str) -> String {
-        match Self::parse(link) {
-            Ok(Self::Instagram(url) | Self::Tiktok(url)) => url,
-            _ => link.trim().into(),
-        }
-    }
-}
 #[test]
-fn source_links() {
-    assert_eq!(
-        Source::normalized("https://instagram.com/person/reels/AB_-9/?igsh=x"),
-        "https://www.instagram.com/reel/AB_-9/"
-    );
-    for link in [
-        "https://www.instagram.com/p/abc/",
-        "https://instagram.com/tv/123",
-        "https://instagram.com/reel/xyz",
+fn engine_request() {
+    let mut o = Options {
+        url: "https://youtu.be/abc".into(),
+        ..Default::default()
+    };
+    let r = o.request();
+    assert_eq!((r.format, r.encoder), (Format::Premiere, Encoder::Auto));
+    assert!(r.clip.is_none() && !r.allow_convert && r.folder.is_absolute());
+    o.premiere = false;
+    for (name, format) in [
+        ("MP4", Format::Mp4),
+        ("MKV", Format::Mkv),
+        ("WebM", Format::Webm),
     ] {
-        assert!(matches!(Source::parse(link), Ok(Source::Instagram(_))))
+        o.video = name.into();
+        assert_eq!(o.request().format, format);
     }
-    for link in [
-        "https://instagram.com/profile/",
-        "https://instagram.com.evil.org/p/id",
-        "https://instagram.com@evil.org/p/id",
-        "file:///p/id",
-        "https://instagram.com/reel/",
+    for (name, codec) in [
+        ("Авто", Codec::Auto),
+        ("H.264", Codec::H264),
+        ("H.265", Codec::H265),
+        ("VP9", Codec::Vp9),
+        ("AV1", Codec::Av1),
     ] {
-        assert!(Source::parse(link).is_err())
+        o.codec = name.into();
+        assert_eq!(o.request().codec, codec);
     }
-    assert_eq!(Source::parse("https://youtu.be/abc"), Ok(Source::Youtube));
-}
-#[test]
-fn tiktok_links() {
-    for (link, url) in [
-        (
-            "https://www.tiktok.com/@vchen518/video/7718633745951067399?is_from_webapp=1",
-            "https://www.tiktok.com/@vchen518/video/7718633745951067399",
-        ),
-        (
-            "https://m.tiktok.com/@a.b-c_d/video/123/",
-            "https://www.tiktok.com/@a.b-c_d/video/123",
-        ),
-        (
-            "https://vm.tiktok.com/ZSe4FqkKd",
-            "https://vm.tiktok.com/ZSe4FqkKd/",
-        ),
-        (
-            "https://vt.tiktok.com/ZSe4FqkKd/?k=1",
-            "https://vt.tiktok.com/ZSe4FqkKd/",
-        ),
-        (
-            "https://tiktok.com/t/ZTRC5xgJp",
-            "https://www.tiktok.com/t/ZTRC5xgJp/",
-        ),
+    for (name, encoder) in [
+        ("NVIDIA", Encoder::Nvidia),
+        ("Intel", Encoder::Intel),
+        ("AMD", Encoder::Amd),
+        ("CPU", Encoder::Cpu),
     ] {
-        assert_eq!(Source::parse(link), Ok(Source::Tiktok(url.into())));
-        assert_eq!(Source::normalized(link), url);
+        o.hw = name.into();
+        assert_eq!(o.request().encoder, encoder);
     }
-    for link in [
-        "https://www.tiktok.com/@vchen518",
-        "https://www.tiktok.com/@vchen518/photo/7718633745951067399",
-        "https://www.tiktok.com/@vchen518/video/abc",
-        "https://www.tiktok.com/tag/fyp",
-        "https://vm.tiktok.com/",
-        "https://www.tiktok.com.evil.org/@a/video/1",
-        "https://eviltiktok.com/@a/video/1",
+    (o.height, o.rate, o.segments) = (720, 320, 4);
+    (o.clip, o.accurate, o.convert) = (true, true, true);
+    let r = o.request();
+    assert_eq!((r.height, r.bitrate, r.segments), (720, 320, 4));
+    let c = r.clip.unwrap();
+    assert_eq!((&*c.start, &*c.end), ("00:00:00", "00:01:00"));
+    assert!(c.accurate && r.allow_convert);
+    // Audio wins over the Premiere flag.
+    (o.audio, o.premiere) = (true, true);
+    for (name, format) in [
+        ("MP3", Format::Mp3),
+        ("M4A", Format::M4a),
+        ("WAV", Format::Wav),
     ] {
-        assert!(Source::parse(link).is_err(), "{link}");
+        o.music = name.into();
+        assert_eq!(o.request().format, format);
     }
 }

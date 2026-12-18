@@ -1174,6 +1174,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "grab-engine"
+version = "0.1.0"
+source = "git+https://github.com/evyz/grab-engine?tag=v0.1.0#b2b190d93f04933ef4629b225e78d4ff0cf1b376"
+dependencies = [
+ "dirs",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1543,18 +1556,17 @@ dependencies = [
 
 [[package]]
 name = "media-downloader"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "arboard",
  "dirs",
  "eframe",
+ "grab-engine",
  "image",
- "libc",
  "rfd",
  "serde",
  "serde_json",
  "tempfile",
- "url",
 ]
 
 [[package]]

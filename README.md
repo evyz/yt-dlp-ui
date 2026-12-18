@@ -147,7 +147,9 @@ To refresh all tools, extract a new portable package into a fresh folder or repe
 
 ## Build from source
 
-Only developers need this section. Install stable Rust with the MSVC toolchain, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, or use Rust GNU with MinGW-w64 on `PATH`. Packaging requires PowerShell 7 and `curl.exe`. Run from the project root.
+Only developers need this section. Downloading, cutting and conversion live in [grab-engine](https://github.com/evyz/grab-engine), which Cargo fetches at the tag set in `Cargo.toml`. This project contains the window, presets, history, settings and translations.
+
+Install stable Rust with the MSVC toolchain, Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, or use Rust GNU with MinGW-w64 on `PATH`. Packaging requires PowerShell 7 and `curl.exe`. Run from the project root.
 
 ```powershell
 rustup component add rustfmt clippy
@@ -156,13 +158,12 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --release --locked
 pwsh -NoProfile -File .\scripts\package.ps1
-cargo test --locked portable_media -- --ignored
 ```
 
-The packaging script writes the standalone EXE, portable ZIP, and `SHA256SUMS.txt` to `dist`. The portable folder includes `SOURCES.txt` with tool versions and hashes. The integration test generates a local clip and checks download events, output codecs for all six formats, and local trimming without contacting YouTube.
+The packaging script writes the standalone EXE, portable ZIP, and `SHA256SUMS.txt` to `dist`. The portable folder includes `SOURCES.txt` with tool versions and hashes. Tests with real media files are part of grab-engine.
 
 ## GitHub Actions
 
 The [Windows workflow](.github/workflows/windows.yml) runs on pushes, pull requests, and manual dispatch. Open **Actions → Windows x64 → a completed run → Artifacts**. Choose **MediaDownloader-Windows-x64** for the portable package or **MediaDownloader-EXE** for the app alone.
 
-Pushing a version tag such as `v0.2.2` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.
+Pushing a version tag such as `v0.2.3` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.

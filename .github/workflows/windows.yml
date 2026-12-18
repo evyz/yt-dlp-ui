@@ -25,8 +25,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/package.ps1
-      - name: Test media processing
-        run: cargo test --locked portable_media -- --ignored
+      - name: Check packaged tools
+        run: |
+          foreach ($tool in @('yt-dlp', '--version'), @('ffmpeg', '-version'), @('ffprobe', '-version'), @('deno', '--version')) {
+            & "dist/MediaDownloader/$($tool[0]).exe" $tool[1]
+            if ($LASTEXITCODE) { throw "$($tool[0]) failed" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: MediaDownloader-Windows-x64

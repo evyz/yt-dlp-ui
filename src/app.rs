@@ -1,5 +1,6 @@
-use crate::{config::Config, dependencies, downloader, ffmpeg, metadata, models::*, process::*};
+use crate::{config::Config, dependencies, language, metadata, models::*};
 use eframe::egui;
+use grab_engine::{Error, Event, Source, Stop, ToolPaths, Tools};
 use std::{
     path::PathBuf,
     sync::{
@@ -8,6 +9,10 @@ use std::{
     },
     thread,
 };
+pub enum Message {
+    Progress(Event),
+    Finished(Result<PathBuf, Error>),
+}
 pub struct Job {
     pub options: Options,
     pub title: String,
@@ -17,12 +22,12 @@ pub struct Job {
     pub active: bool,
     pub unavailable: bool,
     pub path: Option<PathBuf>,
-    rx: Receiver<Event>,
+    rx: Receiver<Message>,
     worker: Option<thread::JoinHandle<()>>,
 }
 pub enum Reply {
-    Meta(String, Result<metadata::Meta, String>),
-    Update(Result<String, String>),
+    Meta(String, Result<metadata::Meta, Error>),
+    Update(Result<String, Error>),
 }
 pub struct App {
     pub cfg: Config,
@@ -65,15 +70,9 @@ impl App {
         };
         self.cfg.options.url = Source::normalized(&self.cfg.options.url);
         let url = self.cfg.options.url.clone();
-        if !update {
-            let o = Options {
-                url: url.clone(),
-                ..Default::default()
-            };
-            if let Err(e) = o.validate(None) {
-                self.note = e;
-                return;
-            }
+        if !update && let Err(e) = Source::parse(&url) {
+            self.note = language::error(&e);
+            return;
         }
         self.note.clear();
         let (tx, rx) = mpsc::channel();
@@ -81,9 +80,9 @@ impl App {
         let stop = self.stop.clone();
         thread::spawn(move || {
             let _ = tx.send(if update {
-                Reply::Update(run(command(&path).arg("-U"), &stop, |_| {}))
+                Reply::Update(grab_engine::update_yt_dlp(&path, &stop))
             } else {
-                Reply::Meta(url.clone(), metadata::get(&path, &url, &stop, true))
+                Reply::Meta(url.clone(), metadata::get(&path, &url, &stop))
             });
         });
     }
@@ -93,30 +92,34 @@ impl App {
             .as_ref()
             .filter(|p| p.0 == options.url)
             .and_then(|p| p.1.duration);
-        if let Err(e) = options.validate(duration) {
-            self.note = e;
+        let request = options.request();
+        if let Err(e) = request.validate(duration) {
+            self.note = language::error(&e);
             return;
         }
-        if self.tools.contains(&None) {
-            self.settings = true;
-            self.note = "Укажите недостающие программы".into();
-            return;
-        }
+        let [yt_dlp, ffmpeg, ffprobe] = options.paths.clone();
+        let tools = match Tools::find(&ToolPaths {
+            yt_dlp,
+            ffmpeg,
+            ffprobe,
+        }) {
+            Ok(tools) => tools,
+            Err(e) => {
+                self.settings = true;
+                self.note = language::error(&e);
+                return;
+            }
+        };
         self.note.clear();
         self.save_settings();
-        let tools = self.tools.clone().map(Option::unwrap);
         let (tx, rx) = mpsc::channel();
         let stop = Stop::default();
         let flag = stop.clone();
-        let o = options.clone();
         let worker = thread::spawn(move || {
-            let result = downloader::download(&o, &tools, &tx, &flag);
-            let _ = tx.send(match result {
-                Ok(p) => Event::Done(p),
-                Err(_) if flag.load(Ordering::Relaxed) => Event::Cancelled,
-                Err(e) if e == ffmpeg::ALLOW => Event::Unavailable,
-                Err(e) => Event::Error(e),
+            let result = grab_engine::download(&request, &tools, &flag, &|e| {
+                let _ = tx.send(Message::Progress(e));
             });
+            let _ = tx.send(Message::Finished(result));
         });
         self.jobs.insert(
             0,
@@ -145,25 +148,24 @@ impl App {
                         .map(|i| ctx.load_texture("cover", i, Default::default()));
                     self.preview = Some((url, m, image))
                 }
-                Reply::Meta(_, Err(e)) | Reply::Update(Err(e)) | Reply::Update(Ok(e)) => {
-                    self.note = e
-                }
+                Reply::Meta(_, Err(e)) | Reply::Update(Err(e)) => self.note = language::error(&e),
+                Reply::Update(Ok(text)) => self.note = text,
             }
         }
         let mut changed = false;
         for j in &mut self.jobs {
-            for event in j.rx.try_iter() {
-                match event {
-                    Event::Title(s) => j.title = s,
-                    Event::Stage(s, p) => {
-                        j.state = s;
-                        j.progress = p
+            for message in j.rx.try_iter() {
+                match message {
+                    Message::Progress(Event::Title { title }) => j.title = title,
+                    Message::Progress(Event::Stage { stage, progress }) => {
+                        j.state = language::stage(&stage);
+                        j.progress = progress
                     }
-                    event => {
+                    Message::Finished(result) => {
                         j.active = false;
                         j.progress = None;
-                        j.state = match event {
-                            Event::Done(path) => {
+                        j.state = match result {
+                            Ok(path) => {
                                 j.path = Some(path.clone());
                                 self.cfg.history.insert(
                                     0,
@@ -177,12 +179,14 @@ impl App {
                                 changed = true;
                                 "Готово".into()
                             }
-                            Event::Error(e) => format!("Ошибка · {e}"),
-                            Event::Unavailable => {
-                                j.unavailable = true;
-                                "Нет совместимого потока. Снизьте разрешение или разрешите конвертацию.".into()
+                            Err(_) if j.stop.load(Ordering::Relaxed) => {
+                                language::error(&Error::Cancelled)
                             }
-                            _ => "Отменено".into(),
+                            Err(e @ Error::ConversionRequired) => {
+                                j.unavailable = true;
+                                language::error(&e)
+                            }
+                            Err(e) => format!("Ошибка · {}", language::error(&e)),
                         };
                     }
                 }

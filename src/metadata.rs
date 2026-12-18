@@ -1,91 +1,69 @@
-use crate::process::*;
-use serde_json::Value;
-use std::{collections::BTreeSet, path::Path, process::Command};
+use grab_engine::{Error, Info, Stop, timecode};
+use std::{io::Cursor, path::Path};
 pub struct Meta {
     pub title: String,
     pub details: String,
     pub duration: Option<f64>,
     pub image: Option<eframe::egui::ColorImage>,
 }
-pub fn yt(path: &Path) -> Command {
-    let mut c = command(path);
-    c.args([
-        "--ignore-config",
-        "--no-playlist",
-        "--playlist-items",
-        "1",
-        "--encoding",
-        "utf-8",
-        "--no-color",
-    ]);
-    if let Some(d) = crate::dependencies::find("deno", Path::new("")) {
-        c.arg("--js-runtimes").arg(format!("deno:{}", d.display()));
-    }
-    c
+pub fn get(yt_dlp: &Path, url: &str, stop: &Stop) -> Result<Meta, Error> {
+    let info = grab_engine::info(yt_dlp, url, true, stop)?;
+    Ok(Meta {
+        details: details(&info),
+        image: info.cover.as_deref().and_then(decode),
+        title: info.title,
+        duration: info.duration,
+    })
 }
-pub fn get(path: &Path, url: &str, stop: &Stop, preview: bool) -> Result<Meta, String> {
-    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut c = yt(path);
-    c.args(["-j", "--skip-download"]);
-    if preview {
-        c.args(["--no-simulate", "--write-thumbnail", "-o", "cover.%(ext)s"])
-            .current_dir(tmp.path());
-    }
-    let raw = run(c.args(["--", url]), stop, |_| {})?;
-    let v: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-    let mut heights = BTreeSet::new();
-    let mut codecs = BTreeSet::new();
-    for f in v["formats"].as_array().into_iter().flatten() {
-        if let Some(h) = f["height"].as_u64() {
-            heights.insert(h.min(f["width"].as_u64().unwrap_or(h)));
-        }
-        for k in ["vcodec", "acodec"] {
-            if let Some(s) = f[k].as_str().filter(|s| *s != "none") {
-                codecs.insert(s.split('.').next().unwrap());
-            }
-        }
-    }
-    let duration = v["duration"].as_f64();
-    let size = v["filesize"]
-        .as_f64()
-        .or(v["filesize_approx"].as_f64())
-        .map(|s| format!(" · ≈ {:.1} МБ (исходник)", s / 1e6))
-        .unwrap_or_default();
-    let details = format!(
+fn details(i: &Info) -> String {
+    format!(
         "{} · {}{}\n{}   /   {}",
-        v["uploader"].as_str().unwrap_or("—"),
-        duration
-            .map(|d| crate::timecode::show(d as u64))
+        i.uploader.as_deref().unwrap_or("—"),
+        i.duration
+            .map(|d| timecode::show(d as u64))
             .unwrap_or_else(|| "—".into()),
-        size,
-        heights
+        i.size
+            .map(|s| format!(" · ≈ {:.1} МБ (исходник)", s / 1e6))
+            .unwrap_or_default(),
+        i.heights
             .iter()
             .map(|h| format!("{h}p"))
             .collect::<Vec<_>>()
             .join(" "),
-        codecs.into_iter().collect::<Vec<_>>().join(", ")
+        i.codecs.join(", ")
+    )
+}
+// TikTok covers do not always match their file extension, so the format is guessed from the data.
+fn decode(data: &[u8]) -> Option<eframe::egui::ColorImage> {
+    let i = image::ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .thumbnail(360, 202)
+        .to_rgba8();
+    Some(eframe::egui::ColorImage::from_rgba_unmultiplied(
+        [i.width() as _, i.height() as _],
+        &i,
+    ))
+}
+#[test]
+fn preview() {
+    let mut i = Info::default();
+    assert_eq!(details(&i), "— · —\n   /   ");
+    i.uploader = Some("A".into());
+    i.duration = Some(65.4);
+    i.size = Some(2.5e6);
+    i.heights = vec![720, 1080];
+    i.codecs = vec!["avc1".into(), "mp4a".into()];
+    assert_eq!(
+        details(&i),
+        "A · 00:01:05 · ≈ 2.5 МБ (исходник)\n720p 1080p   /   avc1, mp4a"
     );
-    let image = std::fs::read_dir(tmp.path()).ok().and_then(|mut files| {
-        files.find_map(|f| {
-            // TikTok covers do not always match their file extension.
-            let i = image::ImageReader::open(f.ok()?.path())
-                .ok()?
-                .with_guessed_format()
-                .ok()?
-                .decode()
-                .ok()?
-                .thumbnail(360, 202)
-                .to_rgba8();
-            Some(eframe::egui::ColorImage::from_rgba_unmultiplied(
-                [i.width() as _, i.height() as _],
-                &i,
-            ))
-        })
-    });
-    Ok(Meta {
-        title: v["title"].as_str().unwrap_or(url).into(),
-        duration,
-        details,
-        image,
-    })
+    let mut png = Cursor::new(vec![]);
+    image::RgbaImage::new(720, 404)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    assert_eq!(decode(png.get_ref()).unwrap().size, [360, 202]);
+    assert!(decode(b"not an image").is_none());
 }

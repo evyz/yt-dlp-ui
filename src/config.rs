@@ -29,3 +29,28 @@ impl Config {
         Ok(())
     }
 }
+#[test]
+fn reads_settings_of_older_versions() {
+    let c: Config = serde_json::from_str(
+        r#"{
+            "options": {
+                "folder": "D:\\Videos", "audio": false, "premiere": false,
+                "video": "MKV", "music": "WAV", "height": 720, "rate": 320,
+                "codec": "H.265", "hw": "CPU", "segments": 4,
+                "paths": ["C:\\yt-dlp.exe", "", ""]
+            },
+            "english": true,
+            "presets": [
+                {"name": "A", "format": {"Video": {"container": "MP4", "height": 0, "codec": "AV1"}}}
+            ],
+            "history": [{"title": "T", "info": "MP4", "path": "D:\\a.mp4"}]
+        }"#,
+    )
+    .unwrap();
+    assert!(c.english && c.presets.len() == 1 && c.history.len() == 1);
+    assert_eq!(c.options.paths[0].to_str(), Some("C:\\yt-dlp.exe"));
+    let r = c.options.request();
+    assert_eq!(r.format, grab_engine::Format::Mkv);
+    assert_eq!(r.codec, grab_engine::Codec::H265);
+    assert_eq!((r.height, r.segments), (720, 4));
+}

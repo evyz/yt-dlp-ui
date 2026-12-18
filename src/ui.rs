@@ -1,11 +1,11 @@
-use crate::language::Language;
+use crate::language::{Language, error};
 use crate::{
     app::App,
     dependencies::{self, NAMES},
     models::Options,
-    timecode,
 };
 use eframe::egui::*;
+use grab_engine::{Source, timecode};
 use std::{path::Path, sync::atomic::Ordering};
 const WHITE: Color32 = Color32::WHITE;
 const BG: Color32 = Color32::from_gray(9);
@@ -169,7 +169,7 @@ fn controls(lang: Language, ui: &mut Ui, o: &mut Options, d: Option<f64>) {
             }
             match timecode::range(&o.start, &o.end, d) {
                 Ok(t) => ui.colored_label(WHITE, timecode::show(t)),
-                Err(e) => ui.colored_label(WHITE, lang.message(&e)),
+                Err(e) => ui.colored_label(WHITE, lang.message(&error(&e))),
             };
         });
         ui.horizontal_wrapped(|ui| {
@@ -369,8 +369,7 @@ impl eframe::App for App {
                                 )
                                 .clicked()
                             {
-                                self.cfg.options.url =
-                                    crate::models::Source::normalized(&self.cfg.options.url);
+                                self.cfg.options.url = Source::normalized(&self.cfg.options.url);
                                 self.enqueue(self.cfg.options.clone());
                             }
                             if !self.note.is_empty() {

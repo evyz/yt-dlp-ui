@@ -1,3 +1,5 @@
+use grab_engine::{Error, Stage};
+
 #[derive(Clone, Copy)]
 pub struct Language(pub bool);
 impl Language {
@@ -35,8 +37,7 @@ impl Language {
                 "This source requires a full download",
             ),
             ("Нарезка FFmpeg", "Cutting with FFmpeg"),
-            ("Нет имени файла", "Missing file name"),
-            ("Слишком много копий", "Too many duplicate files"),
+            ("Выберите папку для загрузок", "Choose a download folder"),
             ("Нет аудиопотока", "No audio stream"),
             ("Нет видеопотока", "No video stream"),
             ("Конвертация", "Converting"),
@@ -67,6 +68,95 @@ impl Language {
             }
         }
         result
+    }
+}
+// Engine codes become Russian text here. Language::message translates it when it is shown.
+pub fn error(e: &Error) -> String {
+    match e {
+        Error::UnsupportedUrl => {
+            "Вставьте ссылку на видео YouTube, Instagram (Reels, /p/, /tv/) или TikTok"
+        }
+        Error::MissingFolder => "Выберите папку для загрузок",
+        Error::InvalidTime => "Укажите время в формате HH:MM:SS",
+        Error::InvalidRange => "Проверьте конец фрагмента и длительность ролика",
+        Error::IncompatibleCodec => "Для WebM выберите VP9, AV1 или Авто",
+        Error::MissingTools(_) => "Укажите недостающие программы",
+        Error::ConversionRequired => {
+            "Нет совместимого потока. Снизьте разрешение или разрешите конвертацию."
+        }
+        Error::NoAudio => "Нет аудиопотока",
+        Error::NoVideo => "Нет видеопотока",
+        Error::NoOutput => "yt-dlp не сообщил путь к файлу",
+        Error::Cancelled => "Отменено",
+        Error::InvalidRequest(_) | Error::Tool(_) | Error::Io(_) => return e.to_string(),
+    }
+    .into()
+}
+pub fn stage(s: &Stage) -> String {
+    match s {
+        Stage::ReadingInfo => "Получение метаданных",
+        Stage::Downloading { speed, eta } => {
+            let mut text = String::from("Загрузка");
+            if let Some(speed) = speed {
+                text += &format!(" · {speed}");
+            }
+            if let Some(eta) = eta {
+                text += &format!(" · осталось {eta}");
+            }
+            return text;
+        }
+        Stage::Processing => "Объединение и обработка",
+        Stage::FullDownload => "Источник требует полной загрузки",
+        Stage::Cutting => "Нарезка FFmpeg",
+        Stage::Converting { encoder } => return format!("Конвертация · {encoder}"),
+        Stage::Remuxing => "Упаковка без перекодирования",
+    }
+    .into()
+}
+#[test]
+fn engine_texts_are_translated() {
+    let downloading = Stage::Downloading {
+        speed: Some("2MB/s".into()),
+        eta: Some("01:20".into()),
+    };
+    assert_eq!(stage(&downloading), "Загрузка · 2MB/s · осталось 01:20");
+    let mut texts = vec![stage(&downloading)];
+    texts.extend(
+        [
+            Stage::ReadingInfo,
+            Stage::Processing,
+            Stage::FullDownload,
+            Stage::Cutting,
+            Stage::Converting { encoder: "libx264" },
+            Stage::Remuxing,
+        ]
+        .iter()
+        .map(stage),
+    );
+    texts.extend(
+        [
+            Error::UnsupportedUrl,
+            Error::MissingFolder,
+            Error::InvalidTime,
+            Error::InvalidRange,
+            Error::IncompatibleCodec,
+            Error::MissingTools(vec![]),
+            Error::ConversionRequired,
+            Error::NoAudio,
+            Error::NoVideo,
+            Error::NoOutput,
+            Error::Cancelled,
+        ]
+        .iter()
+        .map(error),
+    );
+    for text in texts {
+        assert!(!text.is_ascii() && Language(false).message(&text) == text);
+        let english = Language(true).message(&text);
+        assert!(
+            !english.chars().any(|c| ('а'..='я').contains(&c)),
+            "{english}"
+        );
     }
 }
 #[test]
