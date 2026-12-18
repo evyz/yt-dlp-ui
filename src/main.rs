@@ -7,6 +7,7 @@ mod ffmpeg;
 mod language;
 mod metadata;
 mod models;
+mod presets;
 mod process;
 mod timecode;
 mod ui;

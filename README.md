@@ -117,6 +117,15 @@ For portrait Instagram video, 1080p refers to the short edge (1080 × 1920). If 
 
 Closing the app cancels active jobs. Settings and the last 100 completed jobs are stored in `%LOCALAPPDATA%\MediaDownloader\settings.json`.
 
+## Download presets
+
+Use **Presets / Пресеты** below the format controls to switch settings with one click. **Premiere Pro** is the built-in default. Change any format control to leave Premiere mode and customize the settings.
+
+- Click **+ New**, enter a name, choose video or audio, and adjust the format, resolution and codec or audio bitrate. **Save and apply** selects it immediately.
+- Click **Edit** next to a saved preset to rename it, change its settings or delete it. Deletion requires a second click.
+- The built-in Premiere Pro preset stays available. Select it and click **+ New** to start a custom preset with MP4, H.264 and 1080p. Custom presets use normal conversion rules.
+- Presets are saved locally. Switching presets keeps the current URL, clip range and output folder.
+
 ## Troubleshooting and updates
 
 | Symptom | What to check |
@@ -154,4 +163,4 @@ The packaging script writes the standalone EXE, portable ZIP, and `SHA256SUMS.tx
 
 The [Windows workflow](.github/workflows/windows.yml) runs on pushes, pull requests, and manual dispatch. Open **Actions → Windows x64 → a completed run → Artifacts**. Choose **MediaDownloader-Windows-x64** for the portable package or **MediaDownloader-EXE** for the app alone.
 
-Pushing a version tag such as `v0.2.0` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.
+Pushing a version tag such as `v0.2.1` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.

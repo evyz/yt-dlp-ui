@@ -32,6 +32,7 @@ pub struct App {
     pub preview: Option<(String, metadata::Meta, Option<egui::TextureHandle>)>,
     pub pending: Option<Receiver<Reply>>,
     pub settings: bool,
+    pub editor: crate::presets::Editor,
     stop: Stop,
 }
 impl Default for App {
@@ -41,6 +42,7 @@ impl Default for App {
         Self {
             cfg,
             settings: tools.contains(&None),
+            editor: Default::default(),
             tools,
             jobs: vec![],
             note: String::new(),

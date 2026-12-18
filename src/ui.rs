@@ -7,7 +7,7 @@ use crate::{
 };
 use eframe::egui::*;
 use std::{path::Path, sync::atomic::Ordering};
-const WHITE: Color32 = Color32::from_gray(250);
+const WHITE: Color32 = Color32::WHITE;
 const BG: Color32 = Color32::from_gray(9);
 pub fn style(ctx: &Context) {
     let mut v = Visuals::dark();
@@ -33,8 +33,10 @@ pub fn style(ctx: &Context) {
         w.fg_stroke = Stroke::new(1.5_f32, WHITE);
         w.corner_radius = CornerRadius::same(6);
     }
-    ctx.set_visuals(v);
-    ctx.style_mut(|s| {
+    ctx.set_theme(ThemePreference::Dark);
+    v.override_text_color = Some(WHITE);
+    ctx.all_styles_mut(|s| {
+        s.visuals = v.clone();
         s.spacing.item_spacing = vec2(9., 9.);
         s.spacing.button_padding = vec2(12., 7.);
         s.spacing.interact_size.y = 30.;
@@ -81,72 +83,75 @@ fn select(lang: Language, ui: &mut Ui, id: &str, v: &mut String, items: &[&str])
         &items.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
     )
 }
-fn controls(lang: Language, ui: &mut Ui, o: &mut Options, d: Option<f64>) {
+pub fn format_controls(lang: Language, ui: &mut Ui, o: &mut Options) {
     ui.horizontal_wrapped(|ui| {
-        if ui.selectable_label(o.preset(), "Premiere Pro").clicked() {
-            o.audio = false;
-            o.premiere = true;
-            o.convert = false
-        }
         if ui
-            .selectable_label(!o.audio && !o.premiere, lang.pick("Видео", "Video"))
+            .selectable_label(!o.audio, lang.pick("Видео", "Video"))
             .clicked()
         {
             o.audio = false;
             o.premiere = false
         }
-        ui.selectable_value(&mut o.audio, true, lang.pick("Аудио", "Audio"));
+        if ui
+            .selectable_value(&mut o.audio, true, lang.pick("Аудио", "Audio"))
+            .clicked()
+        {
+            o.premiere = false;
+        }
     });
     if o.preset() {
-        ui.colored_label(
-            WHITE,
-            lang.pick(
-                "MP4    /    H.264 + AAC    /    до 1080p",
-                "MP4    /    H.264 + AAC    /    up to 1080p",
-            ),
-        );
-        ui.weak(lang.pick(
-            "Без перекодирования при наличии совместимых потоков",
-            "Compatible streams are saved without re-encoding",
-        ));
-    } else {
-        ui.horizontal_wrapped(|ui| {
-            if o.audio {
-                select(
-                    lang,
-                    ui,
-                    lang.pick("Аудио", "Audio"),
-                    &mut o.music,
-                    &["MP3", "WAV", "M4A"],
-                );
-                if o.music != "WAV" {
-                    choose(lang, ui, "Битрейт", &mut o.rate, &[128, 192, 256, 320]);
-                }
-            } else {
-                select(
-                    lang,
-                    ui,
-                    lang.pick("Видео", "Video"),
-                    &mut o.video,
-                    &["MP4", "MKV", "WebM"],
-                );
-                choose(
-                    lang,
-                    ui,
-                    "Высота",
-                    &mut o.height,
-                    &[360, 480, 720, 1080, 1440, 2160, 0],
-                );
-                select(
-                    lang,
-                    ui,
-                    "Кодек",
-                    &mut o.codec,
-                    &["Авто", "H.264", "H.265", "VP9", "AV1"],
-                );
-            }
-        });
+        o.video = "MP4".into();
+        o.height = 1080;
+        o.codec = "H.264".into();
     }
+    ui.horizontal_wrapped(|ui| {
+        if o.audio {
+            select(
+                lang,
+                ui,
+                lang.pick("Аудио", "Audio"),
+                &mut o.music,
+                &["MP3", "WAV", "M4A"],
+            );
+            if o.music != "WAV" {
+                choose(lang, ui, "Битрейт", &mut o.rate, &[128, 192, 256, 320]);
+            }
+        } else {
+            select(
+                lang,
+                ui,
+                lang.pick("Видео", "Video"),
+                &mut o.video,
+                &["MP4", "MKV", "WebM"],
+            );
+            choose(
+                lang,
+                ui,
+                "Высота",
+                &mut o.height,
+                &[360, 480, 720, 1080, 1440, 2160, 0],
+            );
+            select(
+                lang,
+                ui,
+                "Кодек",
+                &mut o.codec,
+                &["Авто", "H.264", "H.265", "VP9", "AV1"],
+            );
+        }
+    });
+    if o.preset() {
+        if o.video != "MP4" || o.height != 1080 || o.codec != "H.264" {
+            o.premiere = false;
+        } else {
+            ui.label(lang.pick(
+                "AAC · Без перекодирования при наличии совместимых потоков",
+                "AAC · Compatible streams are saved without re-encoding",
+            ));
+        }
+    }
+}
+fn controls(lang: Language, ui: &mut Ui, o: &mut Options, d: Option<f64>) {
     ui.separator();
     ui.checkbox(&mut o.clip, lang.pick("Скачать фрагмент", "Download clip"));
     if o.clip {
@@ -170,7 +175,7 @@ fn controls(lang: Language, ui: &mut Ui, o: &mut Options, d: Option<f64>) {
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut o.accurate, false, lang.pick("Быстро", "Fast"));
             ui.selectable_value(&mut o.accurate, true, lang.pick("Точно", "Accurate"));
-            ui.weak(if o.accurate {
+            ui.label(if o.accurate {
                 lang.pick(
                     "Перекодирование займёт больше времени",
                     "Re-encoding takes extra time",
@@ -218,7 +223,6 @@ impl eframe::App for App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.colored_label(WHITE, RichText::new("↓").size(27.).strong());
                             ui.heading("Media Downloader");
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.toggle_value(
@@ -335,16 +339,23 @@ impl eframe::App for App {
                                     }
                                     ui.vertical(|ui| {
                                         ui.strong(&m.title);
-                                        ui.weak(lang.message(&m.details));
+                                        ui.label(lang.message(&m.details));
                                     });
                                 });
                             }
-                            controls(
-                                lang,
+                            let duration = current.and_then(|p| p.1.duration);
+                            format_controls(lang, ui, &mut self.cfg.options);
+                            if crate::presets::show(
                                 ui,
+                                lang,
                                 &mut self.cfg.options,
-                                current.and_then(|p| p.1.duration),
-                            );
+                                &mut self.cfg.presets,
+                                &mut self.editor,
+                            ) {
+                                self.save_settings();
+                                ctx.request_repaint();
+                            }
+                            controls(lang, ui, &mut self.cfg.options, duration);
                             if ui
                                 .add_sized(
                                     [ui.available_width(), 40.],
@@ -381,7 +392,7 @@ impl eframe::App for App {
                             }
                         });
                         if self.jobs.is_empty() {
-                            ui.weak(lang.pick(
+                            ui.label(lang.pick(
                                 "Здесь появятся ваши загрузки",
                                 "Your downloads will appear here",
                             ));
@@ -391,7 +402,7 @@ impl eframe::App for App {
                             ui.push_id(id, |ui| {
                                 card().show(ui, |ui| {
                                     ui.strong(&j.title);
-                                    ui.weak(lang.message(&j.options.summary()));
+                                    ui.label(lang.message(&j.options.summary()));
                                     ui.horizontal_wrapped(|ui| {
                                         if j.active && j.progress.is_none() {
                                             ui.spinner();
@@ -478,7 +489,7 @@ impl eframe::App for App {
                                     ui.push_id(i, |ui| {
                                         ui.label(&r.title);
                                         ui.horizontal_wrapped(|ui| {
-                                            ui.weak(lang.message(&r.info));
+                                            ui.label(lang.message(&r.info));
                                             open(lang, ui, &r.path);
                                         });
                                     });
@@ -487,5 +498,16 @@ impl eframe::App for App {
                         );
                     });
             });
+    }
+}
+#[test]
+fn contrast_in_both_system_themes() {
+    let ctx = Context::default();
+    style(&ctx);
+    for theme in [Theme::Light, Theme::Dark] {
+        let s = ctx.style_of(theme);
+        assert_eq!(s.visuals.text_color(), Color32::WHITE);
+        assert_eq!(s.visuals.extreme_bg_color, BG);
+        assert!(s.visuals.widgets.inactive.weak_bg_fill.r() < 64);
     }
 }
