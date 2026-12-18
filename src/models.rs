@@ -97,18 +97,7 @@ impl Options {
         )
     }
     pub fn validate(&self, d: Option<f64>) -> Result<(), String> {
-        let valid = url::Url::parse(&self.url).is_ok_and(|u| {
-            matches!(u.scheme(), "https" | "http")
-                && u.host_str().is_some_and(|h| {
-                    h == "youtu.be"
-                        || h == "youtube.com"
-                        || h.ends_with(".youtube.com")
-                        || h == "www.youtube-nocookie.com"
-                })
-        });
-        if !valid {
-            return Err("Нужна ссылка на YouTube".into());
-        }
+        Source::parse(&self.url)?;
         if self.clip {
             crate::timecode::range(&self.start, &self.end, d)?;
         }
@@ -131,4 +120,91 @@ pub enum Event {
     Error(String),
     Unavailable,
     Cancelled,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Source {
+    Youtube,
+    Instagram(String),
+}
+impl Source {
+    pub fn parse(link: &str) -> Result<Self, String> {
+        let bad = "Вставьте ссылку на YouTube или Instagram Reels, /p/ или /tv/";
+        let u = url::Url::parse(link.trim()).map_err(|_| bad)?;
+        if !matches!(u.scheme(), "http" | "https")
+            || !u.username().is_empty()
+            || u.password().is_some()
+            || u.port().is_some()
+        {
+            return Err(bad.into());
+        }
+        let host = u.host_str().ok_or(bad)?;
+        if matches!(
+            host,
+            "youtu.be" | "youtube.com" | "www.youtube-nocookie.com"
+        ) || host.ends_with(".youtube.com")
+        {
+            return Ok(Self::Youtube);
+        }
+        if !matches!(
+            host,
+            "instagram.com"
+                | "www.instagram.com"
+                | "m.instagram.com"
+                | "instagr.am"
+                | "www.instagr.am"
+        ) {
+            return Err(bad.into());
+        }
+        let parts = u.path().trim_matches('/').split('/').collect::<Vec<_>>();
+        let (kind, id) = match parts.as_slice() {
+            [k, id] | [_, k, id] => (*k, *id),
+            _ => return Err(bad.into()),
+        };
+        let kind = match kind {
+            "reels" | "reel" => "reel",
+            "p" | "tv" => kind,
+            _ => return Err(bad.into()),
+        };
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
+            return Err(bad.into());
+        }
+        Ok(Self::Instagram(format!(
+            "https://www.instagram.com/{kind}/{id}/"
+        )))
+    }
+    pub fn normalized(link: &str) -> String {
+        match Self::parse(link) {
+            Ok(Self::Instagram(url)) => url,
+            _ => link.trim().into(),
+        }
+    }
+}
+#[test]
+fn source_links() {
+    assert_eq!(
+        Source::normalized("https://instagram.com/person/reels/AB_-9/?igsh=x"),
+        "https://www.instagram.com/reel/AB_-9/"
+    );
+    for link in [
+        "https://www.instagram.com/p/abc/",
+        "https://instagram.com/tv/123",
+        "https://instagram.com/reel/xyz",
+    ] {
+        assert!(matches!(Source::parse(link), Ok(Source::Instagram(_))))
+    }
+    for link in [
+        "https://instagram.com/profile/",
+        "https://instagram.com.evil.org/p/id",
+        "https://instagram.com@evil.org/p/id",
+        "file:///p/id",
+        "https://instagram.com/reel/",
+    ] {
+        assert!(Source::parse(link).is_err())
+    }
+    assert_eq!(Source::parse("https://youtu.be/abc"), Ok(Source::Youtube));
 }

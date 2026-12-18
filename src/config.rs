@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Config {
     pub options: Options,
+    pub english: bool,
     pub history: Vec<Record>,
 }
 fn path() -> std::path::PathBuf {

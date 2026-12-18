@@ -33,7 +33,7 @@ pub fn finish(
                 "-v",
                 "error",
                 "-show_entries",
-                "stream=codec_type,codec_name,height:format=duration",
+                "stream=codec_type,codec_name,width,height:format=duration",
                 "-of",
                 "json",
             ])
@@ -49,13 +49,18 @@ pub fn finish(
             .find(|s| s["codec_type"] == kind)
     };
     let video = stream("video");
-    let audio = stream("audio").ok_or("Нет аудиопотока")?;
+    let audio = stream("audio");
+    if audio.is_none() && o.audio {
+        return Err("Нет аудиопотока".into());
+    }
+    let audio_codec = audio.and_then(|s| s["codec_name"].as_str()).unwrap_or("");
     let duration = v["format"]["duration"]
         .as_str()
         .and_then(|s| s.parse::<f32>().ok())
         .filter(|d| *d > 0.);
     let format = o.format();
     let mut vc = "copy";
+    let mut scale = None;
     if !o.audio {
         let video = video.ok_or("Нет видеопотока")?;
         let source = video["codec_name"].as_str().unwrap_or("");
@@ -71,7 +76,19 @@ pub fn finish(
                 _ => source,
             }
         };
-        if source != target {
+        let cap = if o.preset() { 1080 } else { o.height as u64 };
+        if cap > 0
+            && matches!(Source::parse(&o.url), Ok(Source::Instagram(_)))
+            && let (Some(w), Some(h)) = (video["width"].as_u64(), video["height"].as_u64())
+            && w.min(h) > cap
+        {
+            scale = Some(if w < h {
+                format!("scale={cap}:-2")
+            } else {
+                format!("scale=-2:{cap}")
+            });
+        }
+        if source != target || scale.is_some() {
             vc = match target {
                 "hevc" => "libx265",
                 "vp9" => "libvpx-vp9",
@@ -81,11 +98,12 @@ pub fn finish(
         }
     }
     let ac = match format {
+        _ if audio.is_none() => "copy",
         "MP3" => "libmp3lame",
         "M4A" => "aac",
         "WAV" => "pcm_s16le",
-        "MP4" if audio["codec_name"] != "aac" => "aac",
-        "WebM" if audio["codec_name"] != "opus" => "libopus",
+        "MP4" if audio_codec != "aac" => "aac",
+        "WebM" if audio_codec != "opus" => "libopus",
         _ => "copy",
     };
     let converting = vc != "copy" || ac != "copy";
@@ -139,7 +157,10 @@ pub fn finish(
                 c.args(["-pix_fmt", "yuv420p"]);
             }
         }
-        c.args(["-map", "0:a:0", "-c:a", ac]);
+        if let Some(filter) = &scale {
+            c.args(["-vf", filter]);
+        }
+        c.args(["-map", "0:a:0?", "-c:a", ac]);
         if ac != "copy" && ac != "pcm_s16le" {
             c.args(["-b:a", &format!("{}k", if o.audio { o.rate } else { 192 })]);
         }

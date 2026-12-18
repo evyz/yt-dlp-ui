@@ -12,6 +12,8 @@ pub fn yt(path: &Path) -> Command {
     c.args([
         "--ignore-config",
         "--no-playlist",
+        "--playlist-items",
+        "1",
         "--encoding",
         "utf-8",
         "--no-color",
@@ -26,7 +28,7 @@ pub fn get(path: &Path, url: &str, stop: &Stop, preview: bool) -> Result<Meta, S
     let mut c = yt(path);
     c.args(["-j", "--skip-download"]);
     if preview {
-        c.args(["--write-thumbnail", "-o", "cover.%(ext)s"])
+        c.args(["--no-simulate", "--write-thumbnail", "-o", "cover.%(ext)s"])
             .current_dir(tmp.path());
     }
     let raw = run(c.args(["--", url]), stop, |_| {})?;
@@ -35,7 +37,7 @@ pub fn get(path: &Path, url: &str, stop: &Stop, preview: bool) -> Result<Meta, S
     let mut codecs = BTreeSet::new();
     for f in v["formats"].as_array().into_iter().flatten() {
         if let Some(h) = f["height"].as_u64() {
-            heights.insert(h);
+            heights.insert(h.min(f["width"].as_u64().unwrap_or(h)));
         }
         for k in ["vcodec", "acodec"] {
             if let Some(s) = f[k].as_str().filter(|s| *s != "none") {
@@ -54,7 +56,7 @@ pub fn get(path: &Path, url: &str, stop: &Stop, preview: bool) -> Result<Meta, S
         v["uploader"].as_str().unwrap_or("—"),
         duration
             .map(|d| crate::timecode::show(d as u64))
-            .unwrap_or_else(|| "LIVE".into()),
+            .unwrap_or_else(|| "—".into()),
         size,
         heights
             .iter()

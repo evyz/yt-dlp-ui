@@ -1,8 +1,8 @@
 # Media Downloader for Windows x64
 
-Download YouTube videos, audio tracks, or selected clips using a native Rust desktop app. Only download content you own or have permission to download.
+Download YouTube videos and public Instagram video posts, audio tracks, or selected clips using a native Rust desktop app. Only download content you own or have permission to download.
 
-**For a first install, choose `MediaDownloader-Windows-x64.zip`.** It includes the app and all four tools. You do not need administrator rights, Python, Node.js, Rust, or a separate FFmpeg installation. The Windows build is unsigned. The interface is in Russian, so this guide includes the button names you will see.
+**For a first install, choose `MediaDownloader-Windows-x64.zip`.** It includes the app and all four tools. You do not need administrator rights, Python, Node.js, Rust, or a separate FFmpeg installation. The Windows build is unsigned. Use **RU / EN** in the header to switch languages. The app remembers your choice. This guide shows both labels.
 
 ## Option 1 — Run the portable ZIP
 
@@ -98,9 +98,18 @@ The app searches for each executable in this order.
 
 An earlier match takes priority. For a missing tool, click its name in **Настройки**, select the actual EXE, and click **Сохранить** (Save). Deno has no file picker. Put it beside the app or in another automatically searched location. Restart the app after changing `PATH` or copying files.
 
+## Supported links
+
+Paste either platform's link into the same field. Format, audio, clip and destination controls work for both.
+
+- **YouTube** supports regular video links, Shorts and youtu.be links.
+- **Instagram** supports public Reels and video posts with direct links containing `/reel/`, `/reels/`, `/p/` or `/tv/`. For a carousel, only the first extracted entry is processed. Open a shared redirect in your browser and copy the direct post URL. Stories, profiles, photo-only posts and private videos are outside the scope of this version.
+
+For portrait Instagram video, 1080p refers to the short edge (1080 × 1920). If the selected size is unavailable, scaling down may require conversion. Silent videos have no audio track to extract. Instagram may require sign-in or limit access even for public posts. The app does not import cookies or sign in to an account.
+
 ## Download your first video
 
-1. Copy a YouTube video URL and click **Вставить** (Paste). Click **Сведения** (Details) to check the title, thumbnail, duration, available resolutions, codecs, and estimated source size when available.
+1. Copy a YouTube video URL or a public Instagram video URL and click **Вставить** (Paste). Click **Сведения** (Details) to check the title, thumbnail, duration, available resolutions, codecs, and estimated source size when available.
 2. Leave **Premiere Pro** selected for MP4 with H.264 video and AAC audio up to 1080p. Compatible streams are copied without re-encoding. If none are available, choose **Разрешить FFmpeg** (Allow conversion) or **Выбрать 720p** (Switch to 720p) and start the download again if needed.
 3. To choose a different format, select **Видео** (Video) for MP4, MKV, or WebM, or **Аудио** (Audio) for MP3, M4A, or WAV. WAV uses PCM. Manual codec selection may trigger conversion. H.264 encoding supports NVIDIA NVENC, Intel Quick Sync, and AMD AMF with a software fallback.
 4. For a clip, enable **Скачать фрагмент** (Download fragment). Enter a start and end in `HH:MM:SS`. For example, `00:05:20` to `00:06:45` produces a 1 minute 25 second selection. **Быстро** (Fast) may shift the cut to a keyframe. **Точно** (Accurate) takes longer and re-encodes. If the source explicitly rejects partial downloads, the app may download the full video temporarily and cut it locally.
@@ -145,4 +154,4 @@ The packaging script writes the standalone EXE, portable ZIP, and `SHA256SUMS.tx
 
 The [Windows workflow](.github/workflows/windows.yml) runs on pushes, pull requests, and manual dispatch. Open **Actions → Windows x64 → a completed run → Artifacts**. Choose **MediaDownloader-Windows-x64** for the portable package or **MediaDownloader-EXE** for the app alone.
 
-Pushing a version tag such as `v0.1.0` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.
+Pushing a version tag such as `v0.2.0` also triggers release publication. The release job requires `contents: write`. Review [third-party notices](THIRD-PARTY.md) before distributing binaries.

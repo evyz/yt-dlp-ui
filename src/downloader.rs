@@ -11,6 +11,14 @@ fn args(o: &Options) -> Vec<String> {
     };
     let selector = if o.audio {
         "ba/b".into()
+    } else if matches!(Source::parse(&o.url), Ok(Source::Instagram(_))) {
+        // Instagram can return a single MP4 without codec or dimension hints.
+        // Prefer the requested short edge, then verify the actual streams with FFprobe.
+        if o.preset() && !o.convert {
+            "bv[vcodec^=avc1]+ba[acodec^=mp4a]/b/bv+ba/bv".into()
+        } else {
+            "bv+ba/b/bv".into()
+        }
     } else if o.preset() && !o.convert {
         PREMIERE.into()
     } else {
@@ -28,6 +36,9 @@ fn args(o: &Options) -> Vec<String> {
             "mkv".into()
         },
     ];
+    if h > 0 && !o.audio && matches!(Source::parse(&o.url), Ok(Source::Instagram(_))) {
+        a.extend(["-S".into(), format!("res:{h},vcodec:h264,acodec:aac")]);
+    }
     let suffix = if o.clip {
         a.extend([
             "--download-sections".into(),
@@ -335,4 +346,92 @@ fn portable_media() {
     .parse::<f32>()
     .unwrap();
     assert!((duration - 1.).abs() < 0.2, "unexpected length {duration}");
+}
+
+#[test]
+fn instagram_formats() {
+    let mut o = Options {
+        url: "https://www.instagram.com/reel/Abc/".into(),
+        ..Default::default()
+    };
+    assert_eq!(args(&o)[1], "bv[vcodec^=avc1]+ba[acodec^=mp4a]/b/bv+ba/bv");
+    assert!(args(&o).iter().any(|v| v.starts_with("res:1080,")));
+    o.audio = true;
+    assert_eq!(args(&o)[1], "ba/b");
+}
+#[test]
+#[ignore = "requires portable tools"]
+fn portable_media_instagram() {
+    let dir = std::env::current_dir()
+        .unwrap()
+        .join("dist/MediaDownloader");
+    let tools = ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe"].map(|n| dir.join(n));
+    let stop = Stop::default();
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("portrait.mp4");
+    run(
+        command(&tools[1])
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=540x960:rate=10",
+                "-t",
+                "1",
+                "-c:v",
+                "libx264",
+            ])
+            .arg(&src),
+        &stop,
+        |_| {},
+    )
+    .unwrap();
+    let o = Options {
+        url: "https://www.instagram.com/reel/Example/".into(),
+        premiere: false,
+        height: 360,
+        hw: "CPU".into(),
+        ..Default::default()
+    };
+    let mut a = args(&o);
+    a.truncate(a.len() - 2);
+    let mut path = None;
+    run(
+        metadata::yt(&tools[0])
+            .current_dir(tmp.path())
+            .arg("--enable-file-urls")
+            .arg("--ffmpeg-location")
+            .arg(&tools[1])
+            .args(a)
+            .arg("--")
+            .arg(url::Url::from_file_path(&src).unwrap().as_str()),
+        &stop,
+        |s| {
+            if let Some(p) = s.strip_prefix("FILE|") {
+                path = Some(tmp.path().join(p))
+            }
+        },
+    )
+    .unwrap();
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let output = tmp.path().join("out.mp4");
+    ffmpeg::finish(&o, &tools, &path.unwrap(), &output, &stop, &tx).unwrap();
+    let dims = run(
+        command(&tools[2])
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(output),
+        &stop,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(dims, "360,640");
 }

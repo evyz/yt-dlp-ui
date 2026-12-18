@@ -61,6 +61,7 @@ impl App {
             self.settings = true;
             return;
         };
+        self.cfg.options.url = Source::normalized(&self.cfg.options.url);
         let url = self.cfg.options.url.clone();
         if !update {
             let o = Options {

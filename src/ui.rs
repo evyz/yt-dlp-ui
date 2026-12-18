@@ -1,3 +1,4 @@
+use crate::language::Language;
 use crate::{
     app::App,
     dependencies::{self, NAMES},
@@ -6,16 +7,32 @@ use crate::{
 };
 use eframe::egui::*;
 use std::{path::Path, sync::atomic::Ordering};
-const MINT: Color32 = Color32::from_rgb(99, 229, 193);
-const BG: Color32 = Color32::from_rgb(16, 19, 26);
+const WHITE: Color32 = Color32::from_gray(250);
+const BG: Color32 = Color32::from_gray(9);
 pub fn style(ctx: &Context) {
     let mut v = Visuals::dark();
     v.panel_fill = BG;
     v.extreme_bg_color = BG;
-    v.selection.bg_fill = Color32::from_rgb(27, 98, 92);
-    v.widgets.inactive.bg_fill = Color32::from_rgb(48, 55, 71);
-    v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
-    v.override_text_color = Some(Color32::from_rgb(228, 234, 245));
+    v.window_fill = Color32::from_gray(20);
+    v.faint_bg_color = Color32::from_gray(24);
+    v.selection.bg_fill = Color32::from_gray(62);
+    v.selection.stroke = Stroke::new(1_f32, WHITE);
+    v.hyperlink_color = WHITE;
+    v.warn_fg_color = WHITE;
+    v.error_fg_color = WHITE;
+    for (w, shade) in [
+        (&mut v.widgets.noninteractive, 22),
+        (&mut v.widgets.inactive, 32),
+        (&mut v.widgets.hovered, 48),
+        (&mut v.widgets.active, 62),
+        (&mut v.widgets.open, 52),
+    ] {
+        w.bg_fill = Color32::from_gray(shade);
+        w.weak_bg_fill = w.bg_fill;
+        w.bg_stroke = Stroke::new(1_f32, Color32::from_gray(if shade > 32 { 100 } else { 52 }));
+        w.fg_stroke = Stroke::new(1.5_f32, WHITE);
+        w.corner_radius = CornerRadius::same(6);
+    }
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.item_spacing = vec2(9., 9.);
@@ -29,16 +46,23 @@ pub fn style(ctx: &Context) {
 }
 fn card() -> Frame {
     Frame::new()
-        .fill(Color32::from_rgb(28, 33, 44))
+        .fill(Color32::from_gray(18))
+        .stroke(Stroke::new(1_f32, Color32::from_gray(44)))
         .corner_radius(13)
         .inner_margin(15)
 }
-fn choose<T: PartialEq + Clone + ToString>(ui: &mut Ui, id: &str, value: &mut T, choices: &[T]) {
+fn choose<T: PartialEq + Clone + ToString>(
+    lang: Language,
+    ui: &mut Ui,
+    id: &str,
+    value: &mut T,
+    choices: &[T],
+) {
     let label = |v: &T| match id {
-        "Высота" if v.to_string() == "0" => "Макс.".into(),
+        "Высота" if v.to_string() == "0" => lang.pick("Макс.", "Best").into(),
         "Высота" => format!("{}p", v.to_string()),
-        "Битрейт" => format!("{} кбит/с", v.to_string()),
-        _ => v.to_string(),
+        "Битрейт" => format!("{} {}", v.to_string(), lang.pick("кбит/с", "kbps")),
+        _ => lang.message(&v.to_string()),
     };
     ComboBox::from_id_salt(id)
         .selected_text(label(value))
@@ -48,15 +72,16 @@ fn choose<T: PartialEq + Clone + ToString>(ui: &mut Ui, id: &str, value: &mut T,
             }
         });
 }
-fn select(ui: &mut Ui, id: &str, v: &mut String, items: &[&str]) {
+fn select(lang: Language, ui: &mut Ui, id: &str, v: &mut String, items: &[&str]) {
     choose(
+        lang,
         ui,
         id,
         v,
         &items.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
     )
 }
-fn controls(ui: &mut Ui, o: &mut Options, d: Option<f64>) {
+fn controls(lang: Language, ui: &mut Ui, o: &mut Options, d: Option<f64>) {
     ui.horizontal_wrapped(|ui| {
         if ui.selectable_label(o.preset(), "Premiere Pro").clicked() {
             o.audio = false;
@@ -64,33 +89,56 @@ fn controls(ui: &mut Ui, o: &mut Options, d: Option<f64>) {
             o.convert = false
         }
         if ui
-            .selectable_label(!o.audio && !o.premiere, "Видео")
+            .selectable_label(!o.audio && !o.premiere, lang.pick("Видео", "Video"))
             .clicked()
         {
             o.audio = false;
             o.premiere = false
         }
-        ui.selectable_value(&mut o.audio, true, "Аудио");
+        ui.selectable_value(&mut o.audio, true, lang.pick("Аудио", "Audio"));
     });
     if o.preset() {
-        ui.colored_label(MINT, "MP4    /    H.264 + AAC    /    до 1080p");
-        ui.weak("Без перекодирования при наличии совместимых потоков");
+        ui.colored_label(
+            WHITE,
+            lang.pick(
+                "MP4    /    H.264 + AAC    /    до 1080p",
+                "MP4    /    H.264 + AAC    /    up to 1080p",
+            ),
+        );
+        ui.weak(lang.pick(
+            "Без перекодирования при наличии совместимых потоков",
+            "Compatible streams are saved without re-encoding",
+        ));
     } else {
         ui.horizontal_wrapped(|ui| {
             if o.audio {
-                select(ui, "Аудио", &mut o.music, &["MP3", "WAV", "M4A"]);
+                select(
+                    lang,
+                    ui,
+                    lang.pick("Аудио", "Audio"),
+                    &mut o.music,
+                    &["MP3", "WAV", "M4A"],
+                );
                 if o.music != "WAV" {
-                    choose(ui, "Битрейт", &mut o.rate, &[128, 192, 256, 320]);
+                    choose(lang, ui, "Битрейт", &mut o.rate, &[128, 192, 256, 320]);
                 }
             } else {
-                select(ui, "Видео", &mut o.video, &["MP4", "MKV", "WebM"]);
+                select(
+                    lang,
+                    ui,
+                    lang.pick("Видео", "Video"),
+                    &mut o.video,
+                    &["MP4", "MKV", "WebM"],
+                );
                 choose(
+                    lang,
                     ui,
                     "Высота",
                     &mut o.height,
                     &[360, 480, 720, 1080, 1440, 2160, 0],
                 );
                 select(
+                    lang,
                     ui,
                     "Кодек",
                     &mut o.codec,
@@ -100,10 +148,13 @@ fn controls(ui: &mut Ui, o: &mut Options, d: Option<f64>) {
         });
     }
     ui.separator();
-    ui.checkbox(&mut o.clip, "Скачать фрагмент");
+    ui.checkbox(&mut o.clip, lang.pick("Скачать фрагмент", "Download clip"));
     if o.clip {
         ui.horizontal_wrapped(|ui| {
-            for (name, t) in [("Начало", &mut o.start), ("Конец", &mut o.end)] {
+            for (name, t) in [
+                (lang.pick("Начало", "Start"), &mut o.start),
+                (lang.pick("Конец", "End"), &mut o.end),
+            ] {
                 ui.label(name);
                 ui.add(
                     TextEdit::singleline(t)
@@ -112,22 +163,28 @@ fn controls(ui: &mut Ui, o: &mut Options, d: Option<f64>) {
                 );
             }
             match timecode::range(&o.start, &o.end, d) {
-                Ok(t) => ui.colored_label(MINT, timecode::show(t)),
-                Err(e) => ui.colored_label(Color32::LIGHT_RED, e),
+                Ok(t) => ui.colored_label(WHITE, timecode::show(t)),
+                Err(e) => ui.colored_label(WHITE, lang.message(&e)),
             };
         });
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut o.accurate, false, "Быстро");
-            ui.selectable_value(&mut o.accurate, true, "Точно");
+            ui.selectable_value(&mut o.accurate, false, lang.pick("Быстро", "Fast"));
+            ui.selectable_value(&mut o.accurate, true, lang.pick("Точно", "Accurate"));
             ui.weak(if o.accurate {
-                "Перекодирование займёт больше времени"
+                lang.pick(
+                    "Перекодирование займёт больше времени",
+                    "Re-encoding takes extra time",
+                )
             } else {
-                "Возможен сдвиг до ключевого кадра"
+                lang.pick(
+                    "Возможен сдвиг до ключевого кадра",
+                    "Cuts may shift to a nearby keyframe",
+                )
             });
         });
     }
     ui.horizontal(|ui| {
-        if ui.button("Папка…").clicked()
+        if ui.button(lang.pick("Папка…", "Folder…")).clicked()
             && let Some(p) = rfd::FileDialog::new()
                 .set_directory(&o.folder)
                 .pick_folder()
@@ -138,11 +195,13 @@ fn controls(ui: &mut Ui, o: &mut Options, d: Option<f64>) {
             .on_hover_text(o.folder.display().to_string());
     });
 }
-fn open(ui: &mut Ui, path: &Path) {
-    if ui.small_button("Открыть").clicked() {
+fn open(lang: Language, ui: &mut Ui, path: &Path) {
+    if ui.small_button(lang.pick("Открыть", "Open")).clicked() {
         dependencies::open(path)
     }
-    if ui.small_button("В папку").clicked()
+    if ui
+        .small_button(lang.pick("В папку", "Show folder"))
+        .clicked()
         && let Some(dir) = path.parent()
     {
         dependencies::open(dir)
@@ -151,6 +210,7 @@ fn open(ui: &mut Ui, path: &Path) {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.poll(ctx);
+        let lang = Language(self.cfg.english);
         CentralPanel::default()
             .frame(Frame::new().fill(BG).inner_margin(20))
             .show(ctx, |ui| {
@@ -158,22 +218,37 @@ impl eframe::App for App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.colored_label(MINT, RichText::new("↓").size(27.).strong());
+                            ui.colored_label(WHITE, RichText::new("↓").size(27.).strong());
                             ui.heading("Media Downloader");
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.toggle_value(&mut self.settings, "Настройки");
+                                ui.toggle_value(
+                                    &mut self.settings,
+                                    lang.pick("Настройки", "Settings"),
+                                );
+                                let changed = ui
+                                    .selectable_value(&mut self.cfg.english, true, "EN")
+                                    .changed();
+                                if ui
+                                    .selectable_value(&mut self.cfg.english, false, "RU")
+                                    .changed()
+                                    || changed
+                                {
+                                    self.save_settings();
+                                    ctx.request_repaint();
+                                }
                             });
                         });
                         if self.settings {
                             card().show(ui, |ui| {
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.label("Сегменты");
+                                    ui.label(lang.pick("Сегменты", "Segments"));
                                     ui.add(
                                         DragValue::new(&mut self.cfg.options.segments)
                                             .range(1..=32),
                                     );
                                     ui.label("H.264");
                                     select(
+                                        lang,
                                         ui,
                                         "GPU",
                                         &mut self.cfg.options.hw,
@@ -184,7 +259,10 @@ impl eframe::App for App {
                                     ui.horizontal(|ui| {
                                         if ui.button(format!("{name}…")).clicked()
                                             && let Some(p) = rfd::FileDialog::new()
-                                                .add_filter("Программа", &["exe"])
+                                                .add_filter(
+                                                    lang.pick("Программа", "Executable"),
+                                                    &["exe"],
+                                                )
                                                 .pick_file()
                                         {
                                             self.cfg.options.paths[i] = p;
@@ -195,7 +273,10 @@ impl eframe::App for App {
                                             ui.add(Label::new(p.display().to_string()).truncate())
                                                 .on_hover_text(p.display().to_string());
                                         } else {
-                                            ui.colored_label(Color32::LIGHT_RED, "Не найдено");
+                                            ui.colored_label(
+                                                WHITE,
+                                                lang.pick("Не найдено", "Missing"),
+                                            );
                                         }
                                     });
                                 }
@@ -204,13 +285,16 @@ impl eframe::App for App {
                                         .add_enabled(
                                             self.pending.is_none()
                                                 && !self.jobs.iter().any(|j| j.active),
-                                            Button::new("Обновить yt-dlp"),
+                                            Button::new(
+                                                lang.pick("Обновить yt-dlp", "Update yt-dlp"),
+                                            ),
                                         )
                                         .clicked()
                                     {
                                         self.inspect(true)
                                     }
-                                    if ui.button("Сохранить").clicked() {
+                                    if ui.button(lang.pick("Сохранить", "Save")).clicked()
+                                    {
                                         self.save_settings();
                                         self.settings = false;
                                     }
@@ -221,10 +305,13 @@ impl eframe::App for App {
                             ui.horizontal(|ui| {
                                 ui.add(
                                     TextEdit::singleline(&mut self.cfg.options.url)
-                                        .hint_text("Ссылка на YouTube")
+                                        .hint_text(lang.pick(
+                                            "Ссылка на YouTube или Instagram",
+                                            "YouTube or Instagram URL",
+                                        ))
                                         .desired_width((ui.available_width() - 220.).max(150.)),
                                 );
-                                if ui.button("Вставить").clicked() {
+                                if ui.button(lang.pick("Вставить", "Paste")).clicked() {
                                     match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                                         Ok(s) => self.cfg.options.url = s.trim().into(),
                                         Err(e) => self.note = e.to_string(),
@@ -232,7 +319,8 @@ impl eframe::App for App {
                                 }
                                 if self.pending.is_some() {
                                     ui.spinner();
-                                } else if ui.button("Сведения").clicked() {
+                                } else if ui.button(lang.pick("Сведения", "Details")).clicked()
+                                {
                                     self.inspect(false)
                                 }
                             });
@@ -247,11 +335,12 @@ impl eframe::App for App {
                                     }
                                     ui.vertical(|ui| {
                                         ui.strong(&m.title);
-                                        ui.weak(&m.details);
+                                        ui.weak(lang.message(&m.details));
                                     });
                                 });
                             }
                             controls(
+                                lang,
                                 ui,
                                 &mut self.cfg.options,
                                 current.and_then(|p| p.1.duration),
@@ -259,66 +348,94 @@ impl eframe::App for App {
                             if ui
                                 .add_sized(
                                     [ui.available_width(), 40.],
-                                    Button::new(RichText::new("Скачать").strong().color(BG))
-                                        .fill(MINT)
-                                        .corner_radius(9),
+                                    Button::new(
+                                        RichText::new(lang.pick("Скачать", "Download"))
+                                            .strong()
+                                            .color(BG),
+                                    )
+                                    .fill(WHITE)
+                                    .corner_radius(9),
                                 )
                                 .clicked()
                             {
-                                self.cfg.options.url = self.cfg.options.url.trim().into();
+                                self.cfg.options.url =
+                                    crate::models::Source::normalized(&self.cfg.options.url);
                                 self.enqueue(self.cfg.options.clone());
                             }
                             if !self.note.is_empty() {
-                                ui.colored_label(Color32::LIGHT_YELLOW, &self.note);
+                                ui.colored_label(WHITE, lang.message(&self.note));
                             }
                         });
                         ui.horizontal(|ui| {
                             ui.strong(format!(
-                                "Очередь  ·  {}",
+                                "{}  ·  {}",
+                                lang.pick("Очередь", "Queue"),
                                 self.jobs.iter().filter(|j| j.active).count()
                             ));
                             if !self.jobs.is_empty()
-                                && ui.small_button("Убрать завершённые").clicked()
+                                && ui
+                                    .small_button(lang.pick("Убрать завершённые", "Clear finished"))
+                                    .clicked()
                             {
                                 self.jobs.retain(|j| j.active)
                             }
                         });
                         if self.jobs.is_empty() {
-                            ui.weak("Здесь появятся ваши загрузки");
+                            ui.weak(lang.pick(
+                                "Здесь появятся ваши загрузки",
+                                "Your downloads will appear here",
+                            ));
                         }
                         let mut retry = None;
                         for (id, j) in self.jobs.iter_mut().enumerate() {
                             ui.push_id(id, |ui| {
                                 card().show(ui, |ui| {
                                     ui.strong(&j.title);
-                                    ui.weak(j.options.summary());
+                                    ui.weak(lang.message(&j.options.summary()));
                                     ui.horizontal_wrapped(|ui| {
                                         if j.active && j.progress.is_none() {
                                             ui.spinner();
                                         }
-                                        ui.label(&j.state);
+                                        ui.label(lang.message(&j.state));
                                     });
                                     if let Some(p) = j.progress {
-                                        ui.add(ProgressBar::new(p).fill(MINT).show_percentage());
+                                        ui.add(
+                                            ProgressBar::new(p)
+                                                .fill(Color32::from_gray(90))
+                                                .show_percentage(),
+                                        );
                                     }
                                     ui.horizontal_wrapped(|ui| {
                                         if j.active {
-                                            if ui.small_button("Отмена").clicked() {
+                                            if ui
+                                                .small_button(lang.pick("Отмена", "Cancel"))
+                                                .clicked()
+                                            {
                                                 j.stop.store(true, Ordering::Relaxed);
                                             }
                                         } else {
                                             if let Some(p) = &j.path {
-                                                open(ui, p)
+                                                open(lang, ui, p)
                                             }
                                             if j.unavailable {
-                                                if ui.button("Разрешить FFmpeg").clicked()
+                                                if ui
+                                                    .button(lang.pick(
+                                                        "Разрешить FFmpeg",
+                                                        "Allow FFmpeg conversion",
+                                                    ))
+                                                    .clicked()
                                                 {
                                                     retry = Some(Options {
                                                         convert: true,
                                                         ..j.options.clone()
                                                     })
                                                 }
-                                                if ui.button("Выбрать 720p").clicked() {
+                                                if ui
+                                                    .button(
+                                                        lang.pick("Выбрать 720p", "Switch to 720p"),
+                                                    )
+                                                    .clicked()
+                                                {
                                                     self.cfg.options = Options {
                                                         premiere: false,
                                                         height: 720,
@@ -328,7 +445,10 @@ impl eframe::App for App {
                                                     };
                                                 }
                                             }
-                                            if ui.small_button("Повторить").clicked() {
+                                            if ui
+                                                .small_button(lang.pick("Повторить", "Retry"))
+                                                .clicked()
+                                            {
                                                 retry = Some(j.options.clone())
                                             }
                                         }
@@ -341,9 +461,16 @@ impl eframe::App for App {
                             self.enqueue(o)
                         }
                         ui.collapsing(
-                            format!("История  ·  {}", self.cfg.history.len()),
+                            format!(
+                                "{}  ·  {}",
+                                lang.pick("История", "History"),
+                                self.cfg.history.len()
+                            ),
                             |ui| {
-                                if ui.small_button("Очистить историю").clicked() {
+                                if ui
+                                    .small_button(lang.pick("Очистить историю", "Clear history"))
+                                    .clicked()
+                                {
                                     self.cfg.history.clear();
                                     self.save_settings();
                                 }
@@ -351,8 +478,8 @@ impl eframe::App for App {
                                     ui.push_id(i, |ui| {
                                         ui.label(&r.title);
                                         ui.horizontal_wrapped(|ui| {
-                                            ui.weak(&r.info);
-                                            open(ui, &r.path);
+                                            ui.weak(lang.message(&r.info));
+                                            open(lang, ui, &r.path);
                                         });
                                     });
                                 }

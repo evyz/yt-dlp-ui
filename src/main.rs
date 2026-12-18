@@ -4,6 +4,7 @@ mod config;
 mod dependencies;
 mod downloader;
 mod ffmpeg;
+mod language;
 mod metadata;
 mod models;
 mod process;
